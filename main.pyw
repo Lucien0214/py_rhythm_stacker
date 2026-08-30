@@ -28,7 +28,7 @@ LANGUAGE=config.get("LANGUAGE","chinese_simplified")                          #�
 
 INFINITY_MODE=config.get("INFINITY_MODE",False)                               #无敌模式,开启时会显示提示
 FORCE_KEEP_TIME=config.get("FORCE_KEEP_TIME",1000)                            #ms 调节游戏结束后阻止用户按下按键的时间(防止结果丢失)
-FORGIVENESS_WHEN_LACK=config.get("FORGIVENESS_WHEN_LACK",1.0)                 #percent 当用户帧率低于FPS设定的一半时,对扣血的宽恕比例.比例越高扣血越少.当比例大于0时会显示提示.
+FORGIVENESS_WHEN_LAG=config.get("FORGIVENESS_WHEN_LAG",1.0)                 #percent 当用户帧率低于FPS设定的一半时,对扣血的宽恕比例.比例越高扣血越少.当比例大于0时会显示提示.
 ALLOW_EXTRA_HITS_ON_ONE_BEAT=config.get("ALLOW_EXTRA_HITS_ON_ONE_BEAT",True)  #启用时,游戏会像原版一样允许在同一拍多次按键,但是这些非法按键会被记入存档.
 
 VSYNC=config.get("VSYNC",False)                                               #垂直同步
@@ -120,7 +120,7 @@ if PLAY_END_REACH_SFX:
     for i in FAIL_SOUND+REACH_TARGET_SOUND:
         i.set_volume(END_AND_REACH_VOLUME)
 
-COLOR_BLACK       = (0, 0, 0)          # 背景、填充
+COLOR_BLAG       = (0, 0, 0)          # 背景、填充
 COLOR_WHITE       = (255, 255, 255)    # 文字、砖块临时绘制
 COLOR_RED         = (255, 60, 60)      # 失误、低血量、警告
 COLOR_GOLD        = (248, 182, 45)     # 全连击、强调、成就
@@ -466,7 +466,7 @@ class Brick(pg.sprite.Sprite):
             t=get_pos()
             offset=judge(t,BPM)-DELAY
             px_offset=offset*BRICK_MOVE/MSPB
-            self.image.fill((*COLOR_BLACK,0))
+            self.image.fill((*COLOR_BLAG,0))
             now_start=int((self.px_offset+px_offset)%BRICK_MOVE)
             if BRICK_MOVE-now_start<self.expect_rect[2]:
                 #砖块在"传送"过程中,需要画两遍.
@@ -486,7 +486,7 @@ class BackGround:
     def generate(self,generate_y):
         old_surface=self.surface
         new_surface=pg.Surface((self.x,self.now_y+generate_y))
-        new_surface.fill(COLOR_BLACK)
+        new_surface.fill(COLOR_BLAG)
         new_surface.blit(old_surface,(0,0))
         for x in range(0,self.x,STAR_SIZE):
             for y in range(self.now_y+1,self.now_y+generate_y+1,STAR_SIZE):
@@ -551,7 +551,7 @@ class StatusBar:
 
 class Score:
     lang=Language()
-    def from_data(self,score,maxcombo,health_left,lack_forgiveness,offsets,extra_hits):
+    def from_data(self,score,maxcombo,health_left,lag_forgiveness,offsets,extra_hits):
         self.lang = Language()
         self.player = NAME
         self.score = score
@@ -563,7 +563,7 @@ class Score:
         self.std = statistics.pstdev(offsets) if len(offsets)>=2 else 0
         self.version = VERSION
         self.infinity_mode = INFINITY_MODE
-        self.lack_forgiveness = lack_forgiveness
+        self.lag_forgiveness = lag_forgiveness
         self.bpm = BPM
         self.extra_hits=extra_hits
         self.err=None
@@ -604,7 +604,7 @@ class Score:
             self.total_health=data["total_health"]
             self.health_left=data["health_left"]
             self.infinity_mode=data["infinity_mode"]
-            self.lack_forgiveness=data["lack_forgiveness"]
+            self.lag_forgiveness=data["lag_forgiveness"]
             self.version=data["version"]
             self.bpm=data["bpm"]
             self.extra_hits=data["extra_hits"]
@@ -660,7 +660,7 @@ class Score:
             "total_health":self.total_health,
             "health_left":self.health_left,
             "infinity_mode":self.infinity_mode,
-            "lack_forgiveness":self.lack_forgiveness,
+            "lag_forgiveness":self.lag_forgiveness,
             "version":self.version,
             "bpm":self.bpm,
             "extra_hits":self.extra_hits
@@ -679,7 +679,7 @@ class Score:
             if self.score<=15:
                 return True,"N"
             stability_score=max(0,150-(self.std/80)*150)
-            endurance_bonus=min(100,100/(1+math.exp(-0.025*(self.score-200)))*min(1,500/max(0.01,(self.total_health+self.lack_forgiveness-self.health_left))))
+            endurance_bonus=min(100,100/(1+math.exp(-0.025*(self.score-200)))*min(1,500/max(0.01,(self.total_health+self.lag_forgiveness-self.health_left))))
             combo_bonus=min(50,self.max_combo/2)
             total_score=(stability_score+endurance_bonus+combo_bonus)*2/3
             if total_score>=200:
@@ -712,7 +712,7 @@ class Score:
             return False,self.err
         else:
             surface=pg.Surface(size,flags=pg.SRCALPHA)
-            surface.fill((*COLOR_BLACK,0))
+            surface.fill((*COLOR_BLAG,0))
             if self.err is None:
                 rank=self.to_rank(force=True)[1]
                 player_surface=font(18).render(
@@ -822,7 +822,7 @@ class Score:
                     )
                 )
                 forgiveness_surface=font(18).render(
-                    self.lang(30,forgiveness_total_health=round(self.lack_forgiveness,HEALTH_ROUND)),
+                    self.lang(30,forgiveness_total_health=round(self.lag_forgiveness,HEALTH_ROUND)),
                     True,
                     (
                         COLOR_GRAY
@@ -907,7 +907,7 @@ class Score:
                 if self.infinity_mode:
                     special_hint_surface.blit(infinity_mode_surface,(0,last_y))
                     last_y+=infinity_mode_surface.get_height()+TEXT_MARGIN
-                if self.lack_forgiveness!=0:
+                if self.lag_forgiveness!=0:
                     special_hint_surface.blit(forgiveness_surface,(0,last_y))
                     last_y+=forgiveness_surface.get_height()+TEXT_MARGIN
                 special_hint_surface.blit(bpm_warning_surface,(0,last_y))
@@ -1426,12 +1426,12 @@ class RhythmStacker:
             if extra_hit and not ALLOW_EXTRA_HITS_ON_ONE_BEAT:
                 return
             #判断卡顿
-            lack=self.clock.get_fps()<FPS/2
+            lag=self.clock.get_fps()<FPS/2
             #堆叠并计算误差
             offset=self.current_brick.stack(
                 get_pos(),
                 self.state.get_mode_data().health,
-                FORGIVENESS_WHEN_LACK if lack else 0
+                FORGIVENESS_WHEN_LAG if lag else 0
             )
             #存入数据
             self.state.get_mode_data().offsets.append(offset)
@@ -1442,9 +1442,9 @@ class RhythmStacker:
                 self.state.get_mode_data().last_hit_pos=now_pos
             #卡顿伤害减免
             self.state.get_mode_data().forgiveness=False
-            if lack:
-                damage=abs(offset*(1-FORGIVENESS_WHEN_LACK))
-                self.state.get_mode_data().forgiveness_total_health+=abs(offset*FORGIVENESS_WHEN_LACK)
+            if lag:
+                damage=abs(offset*(1-FORGIVENESS_WHEN_LAG))
+                self.state.get_mode_data().forgiveness_total_health+=abs(offset*FORGIVENESS_WHEN_LAG)
             else:
                 damage=abs(offset)
             self.state.get_mode_data().forgiveness=abs(offset)-damage
@@ -1483,7 +1483,7 @@ class RhythmStacker:
                 score=self.state.get_mode_data().count,
                 maxcombo=self.state.get_mode_data().maxcombo,
                 health_left=self.state.get_mode_data().health,
-                lack_forgiveness=self.state.get_mode_data().forgiveness_total_health,
+                lag_forgiveness=self.state.get_mode_data().forgiveness_total_health,
                 offsets=self.state.get_mode_data().offsets,
                 extra_hits=self.state.get_mode_data().extra_hits
             )
@@ -1511,7 +1511,7 @@ class RhythmStacker:
         elif self.state==MODE_PLAYING:
             if self.state.get_mode_data().count==0:
                 return self.switch(MODE_SCORE_DISPLAYING)
-        self.screen.fill(COLOR_BLACK)
+        self.screen.fill(COLOR_BLAG)
         text=font(30).render(self.lang(42),True,COLOR_WHITE)
         self.screen.blit(text,(int((SIZE[0]-text.get_width())//2),int(SIZE[1]-text.get_height())//2))
         pg.display.flip()
@@ -1520,7 +1520,7 @@ class RhythmStacker:
     def import_score(self):
         if not self.state==MODE_SCORE_DISPLAYING:
             return
-        self.screen.fill(COLOR_BLACK)
+        self.screen.fill(COLOR_BLAG)
         text=font(30).render(self.lang(43),True,COLOR_WHITE)
         self.screen.blit(text,(int((SIZE[0]-text.get_width())//2),int(SIZE[1]-text.get_height())//2))
         pg.display.flip()
@@ -1659,7 +1659,7 @@ class RhythmStacker:
                 )
         
         #设置卡顿宽恕状态
-        if self.state==MODE_PLAYING and FORGIVENESS_WHEN_LACK!=0:
+        if self.state==MODE_PLAYING and FORGIVENESS_WHEN_LAG!=0:
             if self.state.get_mode_data().forgiveness==0:
                 if self.status_surface.forgiveness.update(self.lang(3)):
                     self.status1.update(
@@ -2041,7 +2041,7 @@ class RhythmStacker:
             )
         )
         color=(
-            COLOR_BLACK
+            COLOR_BLAG
             if self.state==MODE_SCORE_DISPLAYING
             else COLOR_GOLD
             if FLAG_CALIBRATION_PREPARE in self.state or FLAG_ESCAPING in self.state or FLAG_QUITTING in self.state
@@ -2127,7 +2127,7 @@ class RhythmStacker:
             self.update_status_bar()
             self.group.update()
 
-            self.screen.fill(COLOR_BLACK)
+            self.screen.fill(COLOR_BLAG)
             brick_surface=self.back.get()
             self.group.draw(brick_surface)
             brick_surface.blit(pg.transform.flip(self.score_data.score_surface,flip_x=False,flip_y=True),(0,0))
