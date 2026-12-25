@@ -28,7 +28,7 @@ LANGUAGE=config.get("LANGUAGE","chinese_simplified")                          #�
 
 INFINITY_MODE=config.get("INFINITY_MODE",False)                               #无敌模式,开启时会显示提示
 FORCE_KEEP_TIME=config.get("FORCE_KEEP_TIME",1000)                            #ms 调节游戏结束后阻止用户按下按键的时间(防止结果丢失)
-FORGIVENESS_WHEN_LAG=config.get("FORGIVENESS_WHEN_LAG",1.0)                 #percent 当用户帧率低于FPS设定的一半时,对扣血的宽恕比例.比例越高扣血越少.当比例大于0时会显示提示.
+FORGIVENESS_WHEN_LAG=config.get("FORGIVENESS_WHEN_LAG",0.0)                   #percent 当用户帧率低于FPS设定的一半时,对扣血的宽恕比例.比例越高扣血越少.当比例大于0时会显示提示.
 ALLOW_EXTRA_HITS_ON_ONE_BEAT=config.get("ALLOW_EXTRA_HITS_ON_ONE_BEAT",True)  #启用时,游戏会像原版一样允许在同一拍多次按键,但是这些非法按键会被记入存档.
 
 VSYNC=config.get("VSYNC",False)                                               #垂直同步
@@ -45,8 +45,9 @@ SHOW_COMBO=config.get("SHOW_COMBO",True)                                      #�
 SHOW_HEALTH=config.get("SHOW_HEALTH",True)                                    #显示血量
 HEALTH_ROUND=config.get("HEALTH_ROUND",2)                                     #血量显示小数点位数
 TEXT_MARGIN=config.get("TEXT_MARGIN",5)                                       #不同状态间的间隔(px)
-SHOW_MISTAKE_HINT=config.get("SHOW_MISTAKE_HINT",True)                        #当十五时显示明显的视觉提示
+SHOW_MISTAKE_HINT=config.get("SHOW_MISTAKE_HINT",True)                        #当失误时显示明显的视觉提示
 TURN_RED_WHEN_MISTAKE=config.get("TURN_RED_WHEN_MISTAKE",True)                #当失误时让部分UI变红
+TERMINATION_ROUND=config.get("TERMINATION_ROUND",1)                           #屏蔽输入时显示时间小数点位数
 
 PLAY_END_REACH_SFX=config.get("PLAY_END_REACH_SFX",True)                      #播放结束/满足条件的音效
 PLAY_MISTAKE_SFX=config.get("PLAY_MISTAKE_SFX",True)                          #播放失误音效(延迟极高不建议开启)
@@ -93,6 +94,8 @@ BRICK_MOVE=config.get("BRICK_MOVE",300)                                       #p
 BRICKS_SHOW=config.get("BRICKS_SHOW",6)                                       #amount
 
 CAM_MOVE_SPEED=config.get("CAM_MOVE_SPEED",BRICK_HEIGHT/(60/BPM))             #px/s
+STACKING_ROLLING_SPEED_ADJUSTING=config.get("STACKING_ROLLING_SPEED_ADJUSTING",True)
+MAX_RETURNING_TIME=config.get("MAX_RETURNING_TIME",10.0)                      #s
 STAR_GENERATING_ARG=config.get("STAR_GENERATING_ARG",0.01)                    #amount/pixel(possibility)
 STAR_SIZE=config.get("STAR_SIZE",5)                                           #px
 
@@ -120,7 +123,7 @@ if PLAY_END_REACH_SFX:
     for i in FAIL_SOUND+REACH_TARGET_SOUND:
         i.set_volume(END_AND_REACH_VOLUME)
 
-COLOR_BLAG       = (0, 0, 0)          # 背景、填充
+COLOR_BLACK       = (0, 0, 0)          # 背景、填充
 COLOR_WHITE       = (255, 255, 255)    # 文字、砖块临时绘制
 COLOR_RED         = (255, 60, 60)      # 失误、低血量、警告
 COLOR_GOLD        = (248, 182, 45)     # 全连击、强调、成就
@@ -130,8 +133,8 @@ COLOR_GRAY        = (150, 150, 150)    # 次要信息、未校验
 COLOR_STAR        = (245, 240, 230)    # 星星粒子
 COLOR_BLUE        = (0, 150, 255)      # forgiveness 状态（极少触发）
 
-VERSION="2.1.0"
-HMAC_KEY=b""
+VERSION="2.2.0"
+HMAC_KEY=b"YOUR_HMAC_KEY"
 
 MODE_NONE=-1
 MODE_PLAYING=0
@@ -195,8 +198,8 @@ class Language:
                 "ESC to end game"
             ],
             10: [
-                "获得{score}分以继续！",
-                "Get {score} points to continue!"
+                "获得{target}分以继续！",
+                "Get {target} points to continue!"
             ],
             11: [
                 "参数数量必须为0或2",
@@ -279,7 +282,7 @@ class Language:
                 "[!] Lag forgiveness reduces health deduction by: {forgiveness_total_health}"
             ],
             31: [
-                "[!] 检测到{extra_hits}次双压行为,分数可能不反应真实水平.",
+                "[!] 检测到{extra_hits}次双押行为,分数可能不反应真实水平.",
                 "[!] Detected {extra_hits} double-press actions, score may not reflect true skill."
             ],
             32: [
@@ -361,6 +364,10 @@ class Language:
             51: [
                 "跟着节拍按键!",
                 "Follow the beat and press!"
+            ], 
+            52:[
+                "{seconds}",
+                "{seconds}"
             ]
         }
     
@@ -368,6 +375,7 @@ class Language:
         language = LANGUAGE if language is None else language
         language_id = self.languages[language]
         return self.texts[id][language_id].format(**kwargs)
+
 #------------------------------------LANGUAGE END------------------------------------------
 
 class RSUnpickler(pickle.Unpickler):
@@ -381,9 +389,10 @@ class RSUnpickler(pickle.Unpickler):
             raise pickle.UnpicklingError(self.lang(12,module_name=module_name,global_name=global_name))
 
 class Brick(pg.sprite.Sprite):
-    def __init__(self,last_brick=None,first_brick=False,init_y=None,infinity_mode=None):
+    def __init__(self,cam_pos,last_brick=None,first_brick=False,init_y=None,infinity_mode=None):
         super().__init__()
         self.stage=0
+        self.cam_pos=cam_pos
         if infinity_mode is None:
             if first_brick:
                 infinity_mode=INFINITY_MODE
@@ -394,24 +403,25 @@ class Brick(pg.sprite.Sprite):
             self.image=pg.Surface((BRICK_WIDTH,BRICK_HEIGHT),flags=pg.SRCALPHA)
             self.color=random.choice(PALETTE)
             self.image.fill(self.color)
-            self.rect=pg.Rect(int((SIZE[0]-BRICK_WIDTH)//2),init_y,BRICK_WIDTH,BRICK_HEIGHT)
+            self.world_rect=pg.Rect(int((SIZE[0]-BRICK_WIDTH)//2),init_y,BRICK_WIDTH,BRICK_HEIGHT)
             self.stage=1
-            self.actural_rect=self.rect
+            self.actural_rect=self.world_rect
             self.final_rect=(int((SIZE[0]-BRICK_WIDTH)//2),init_y,BRICK_WIDTH,BRICK_HEIGHT)
             self.current_rect=self.final_rect
         else:
             if infinity_mode:
-                self.move_start=int(last_brick.rect.bottomleft[0]-(BRICK_MOVE-last_brick.rect.width)//2)
-                self.expect_rect=[last_brick.rect.bottomleft[0],last_brick.rect.bottomleft[1],last_brick.rect.width,BRICK_HEIGHT]
-                self.px_offset=int((BRICK_MOVE-last_brick.rect.width)//2)
+                self.move_start=int(last_brick.world_rect.bottomleft[0]-(BRICK_MOVE-last_brick.world_rect.width)//2)
+                self.expect_rect=[last_brick.world_rect.bottomleft[0],last_brick.world_rect.bottomleft[1],last_brick.world_rect.width,BRICK_HEIGHT]
+                self.px_offset=int((BRICK_MOVE-last_brick.world_rect.width)//2)
                 self.image=pg.Surface((BRICK_MOVE,BRICK_HEIGHT),flags=pg.SRCALPHA)
-                self.rect=pg.Rect(int(self.expect_rect[0]-(BRICK_MOVE-self.expect_rect[2])//2),self.expect_rect[1],BRICK_MOVE,BRICK_HEIGHT)
+                self.world_rect=pg.Rect(int(self.expect_rect[0]-(BRICK_MOVE-self.expect_rect[2])//2),self.expect_rect[1],BRICK_MOVE,BRICK_HEIGHT)
             else:
                 self.move_start=int(last_brick.actural_rect.bottomleft[0]-(BRICK_MOVE-last_brick.actural_rect.width)//2)
                 self.expect_rect=[last_brick.actural_rect.bottomleft[0],last_brick.actural_rect.bottomleft[1],last_brick.actural_rect.width,BRICK_HEIGHT]
                 self.px_offset=int((BRICK_MOVE-last_brick.actural_rect.width)//2)
                 self.image=pg.Surface((BRICK_MOVE,BRICK_HEIGHT),flags=pg.SRCALPHA)
-                self.rect=pg.Rect(int(self.expect_rect[0]-(BRICK_MOVE-self.expect_rect[2])//2),self.expect_rect[1],BRICK_MOVE,BRICK_HEIGHT)
+                self.world_rect=pg.Rect(int(self.expect_rect[0]-(BRICK_MOVE-self.expect_rect[2])//2),self.expect_rect[1],BRICK_MOVE,BRICK_HEIGHT)
+        self.cam_move(self.cam_pos)
         
     def stack(self,press_time,health,forgiveness=0):
         offset=judge(press_time-DELAY,BPM)
@@ -446,27 +456,31 @@ class Brick(pg.sprite.Sprite):
         pg.draw.rect(self.image,self.color,pg.Rect(*self.final_rect_))
         if self.cutdown_rect_ is not None:
             pg.draw.rect(self.image,(*COLOR_RED,120),pg.Rect(*self.cutdown_rect_))
-        self.rect=pg.Rect(*self.current_rect)
+        self.world_rect=pg.Rect(*self.current_rect)
         self.stage=1
         self.actural_rect=pg.Rect(*self.final_rect)
         return offset
+
+    def cam_move(self,cam_pos:float):
+        self.cam_pos=cam_pos
+        self.rect=pg.Rect(self.world_rect[0],self.world_rect[1]-self.cam_pos-SIZE[1],*self.world_rect[2:])
     
     def hide_hint(self):
         if not self.infinity_mode:
             self.image=pg.Surface((max(self.final_rect[2],0),self.final_rect[3]),flags=pg.SRCALPHA)
             self.image.fill(self.color)
-            self.rect=pg.Rect(*self.final_rect)
+            self.world_rect=pg.Rect(*self.final_rect)
         else:
             self.image=pg.Surface((max(self.current_rect[2],0),self.current_rect[3]),flags=pg.SRCALPHA)
             self.image.fill(self.color)
-            self.rect=pg.Rect(*self.current_rect)
+            self.world_rect=pg.Rect(*self.current_rect)
 
     def update(self):
         if self.stage==0:
             t=get_pos()
             offset=judge(t,BPM)-DELAY
             px_offset=offset*BRICK_MOVE/MSPB
-            self.image.fill((*COLOR_BLAG,0))
+            self.image.fill((*COLOR_BLACK,0))
             now_start=int((self.px_offset+px_offset)%BRICK_MOVE)
             if BRICK_MOVE-now_start<self.expect_rect[2]:
                 #砖块在"传送"过程中,需要画两遍.
@@ -476,31 +490,61 @@ class Brick(pg.sprite.Sprite):
                 #砖块不在"传送"过程中,只需画一次.
                 pg.draw.rect(self.image,COLOR_WHITE,pg.Rect(now_start,0,self.expect_rect[2],BRICK_HEIGHT))
 
+class Bricks(pg.sprite.Group):
+    def __init__(self,*args,**kwargs):
+        super().__init__(self,*args,**kwargs)
+
+    def cam_move(self,cam_pos:float):
+        for brick in self.sprites():
+            brick.cam_move(cam_pos)
+
+#感谢大肥鱼提供的优化版本Background
 class BackGround:
-    def __init__(self,size):
-        self.now_y=0
-        self.x=size[0]
-        self.surface=pg.Surface((size[0],0))
+    CHUNK_H = 512          # 每块高;取大一点减少块数,取小一点减少单次生成量
+
+    def __init__(self, size):
+        self.now_y = 0
+        self.x = size[0]
+        self.chunks = []   # 每个 chunk 是 x × CHUNK_H 的 Surface
         self.generate(size[1])
 
-    def generate(self,generate_y):
-        old_surface=self.surface
-        new_surface=pg.Surface((self.x,self.now_y+generate_y))
-        new_surface.fill(COLOR_BLAG)
-        new_surface.blit(old_surface,(0,0))
-        for x in range(0,self.x,STAR_SIZE):
-            for y in range(self.now_y+1,self.now_y+generate_y+1,STAR_SIZE):
+    def _new_chunk(self):
+        surf = pg.Surface((self.x, self.CHUNK_H))
+        surf.fill(COLOR_BLACK)
+        for x in range(0, self.x, STAR_SIZE):
+            for y in range(0, self.CHUNK_H, STAR_SIZE):
                 if random.random() < STAR_GENERATING_ARG:
-                    pg.draw.rect(new_surface,COLOR_STAR,(x,y,STAR_SIZE,STAR_SIZE))
-        self.surface=new_surface
-        self.now_y+=generate_y
-        return new_surface
-    
-    def get(self,y=0,copy=True):
-        if y>self.now_y:
-            return self.generate(y-self.now_y).copy() if copy else self.generate(y-self.now_y)
-        else:
-            return self.surface.copy() if copy else self.surface
+                    pg.draw.rect(surf, COLOR_STAR, (x, y, STAR_SIZE, STAR_SIZE))
+        return surf
+
+    def generate(self, generate_y):
+        target = self.now_y + generate_y
+        while len(self.chunks) * self.CHUNK_H < target:
+            self.chunks.append(self._new_chunk())
+        self.now_y = max(self.now_y, target)
+
+    def get(self, cam_pos=0, copy=True):
+        cam_pos=int(cam_pos)
+        need = cam_pos + 2*SIZE[1]
+        if need > self.now_y:
+            # 向上取整到 CHUNK_H,避免每次只补一点点
+            self.generate(-(-int(need - self.now_y)//self.CHUNK_H)*self.CHUNK_H)
+        result = pg.Surface(SIZE)
+        result.fill(COLOR_BLACK)
+        # 从 chunks 里拼 [cam_pos+SIZE[1], cam_pos+2*SIZE[1]) 这一段
+        top = cam_pos + SIZE[1]
+        end = top + SIZE[1]
+        y = top
+        while y < end:
+            ci = y // self.CHUNK_H
+            cy = y - ci * self.CHUNK_H
+            if ci < 0 or ci >= len(self.chunks):
+                y += self.CHUNK_H - cy
+                continue
+            take = min(end - y, self.CHUNK_H - cy)
+            result.blit(self.chunks[ci], (0, y - top), pg.Rect(0, cy, self.x, take))
+            y += take
+        return result
 
 class StatusBar:
     def __init__(self,margin,right_alignment=False):
@@ -591,6 +635,7 @@ class Score:
                 with open(path,'rb') as f:
                     data=RSUnpickler(f).load()
             hmac_signature=data.pop("hmac")
+            print(hmac.new(HMAC_KEY,json.dumps(data,indent=0,separators=(',',':')).encode(),hashlib.sha256).hexdigest())
             if hmac.new(HMAC_KEY,json.dumps(data,indent=0,separators=(',',':')).encode(),hashlib.sha256).hexdigest()!=hmac_signature:
                 self.checked=False
             else:
@@ -712,7 +757,7 @@ class Score:
             return False,self.err
         else:
             surface=pg.Surface(size,flags=pg.SRCALPHA)
-            surface.fill((*COLOR_BLAG,0))
+            surface.fill((*COLOR_BLACK,0))
             if self.err is None:
                 rank=self.to_rank(force=True)[1]
                 player_surface=font(18).render(
@@ -1215,10 +1260,11 @@ class StatusSurfaceIDAndTextManager:
     check=SurfaceIdAndText(2)
     combo=SurfaceIdAndText(3)
     calibration=SurfaceIdAndText(4)
-    fps=SurfaceIdAndText(5)
+    fps=SurfaceIdAndText(6)
     offset=SurfaceIdAndText(0)
     health=SurfaceIdAndText(1)
     mistake_hint=SurfaceIdAndText(2)
+    termination=SurfaceIdAndText(3)
     lrc=[]
     version=SurfaceIdAndText(0)
 
@@ -1269,8 +1315,8 @@ class RhythmStacker:
             check_surface=pg.Surface((lock_icon.get_width()+text.get_width(),lock_icon.get_height()),flags=pg.SRCALPHA)
             check_surface.blit(lock_icon,(0,0))
             check_surface.blit(text,(lock_icon.get_width(),0))
-            self.status1.update(check_surface,self.status_surface.check)
-            self.back.get((target+1)*BRICK_HEIGHT+SIZE[1])
+            self.status1.update(check_surface,self.status_surface.check.id)
+            self.back.get(self.cam_pos)
             pg.draw.rect(self.back.surface,COLOR_CYAN_GREEN,pg.Rect(0,(target+1)*BRICK_HEIGHT-5+SIZE[1],self.back.surface.get_width(),5))
             unlock_icon=font(36,emj=True).render(f"🔑",False,COLOR_CYAN_GREEN)
             rui=pg.transform.flip(unlock_icon,flip_x=False,flip_y=True)
@@ -1278,13 +1324,17 @@ class RhythmStacker:
 
         self.status_surface.calibration.id=self.status1.register(None,3)
 
-        self.status_surface.fps.id=self.status1.register(None,3)
+        self.status_surface.combo.id=self.status1.register(None)
+
+        self.status_surface.fps.id=self.status1.register(None)
 
         self.status_surface.offset.id=self.status2.register(None)
 
         self.status_surface.health.id=self.status2.register(None)
         
-        self.status_surface.mistake_hint.id=self.status2.register(None)
+        self.status_surface.mistake_hint.id=self.status2.register(None,3)
+
+        self.status_surface.termination.id=self.status2.register(None)
 
         self.screen=pg.display.set_mode(SIZE,vsync=VSYNC,flags=(
             pg.SCALED | pg.FULLSCREEN
@@ -1298,9 +1348,9 @@ class RhythmStacker:
         pg.mixer.music.load(MUSIC)
         pg.mixer.music.play(loops=-1)
 
-        self.group=pg.sprite.Group()
-        self.last_brick=Brick(first_brick=True,init_y=SIZE[1],infinity_mode=self.state.get_mode_data().infinity_mode)
-        self.current_brick=Brick(self.last_brick)
+        self.group=Bricks()
+        self.last_brick=Brick(cam_pos=self.cam_pos,first_brick=True,init_y=SIZE[1],infinity_mode=self.state.get_mode_data().infinity_mode)
+        self.current_brick=Brick(cam_pos=self.cam_pos,last_brick=self.last_brick)
         self.group.add(self.last_brick)
         self.group.add(self.current_brick)
 
@@ -1363,21 +1413,20 @@ class RhythmStacker:
                             rolling_direction=1,
                             rolling_speed=10*CAM_MOVE_SPEED,
                             rolling_to=(
-                                self.state.get_flag_data(FLAG_ROLLING).rolling_to+SIZE[1]
-                                if FLAG_ROLLING in self.state
-                                else self.cam_pos+SIZE[1]
+                                self.back.surface.get_height() - 2 * SIZE[1]      #这里感谢大肥鱼提供的公式...这些坐标真的好绕,我是不是又要重构了...
                             )
                         )
                     ))
                 else:
-                    self.state.add_flag(Flag(
-                        FLAG_ROLLING,
-                        RollingData(
-                            rolling_direction=1,
-                            rolling_speed=10*CAM_MOVE_SPEED,
-                            rolling_to=int((self.state.get_flag_data(FLAG_ROLLING).target+1)*BRICK_HEIGHT-SIZE[1]//2)
-                        )
-                    ))
+                    pass
+#                    self.state.add_flag(Flag(
+#                        FLAG_ROLLING,
+#                        RollingData(
+#                            rolling_direction=1,
+#                            rolling_speed=10*CAM_MOVE_SPEED,
+#                            rolling_to=int((self.state.get_flag_data(FLAG_ROLLING).rolling_to+1)*BRICK_HEIGHT-SIZE[1]//2)
+#                        )
+#                    ))
         else:
             std=statistics.pstdev(self.state.get_mode_data().offsets)
             self.state.get_mode_data().rank=self.calibration_rank(std)
@@ -1386,6 +1435,9 @@ class RhythmStacker:
         self.state.add_flag(Flag(FLAG_TERMINATE_INPUT,TerminateInputData(stop_time=pg.time.get_ticks()+FORCE_KEEP_TIME)))
 
     def newgame(self):
+        if FLAG_CHECK_MODE in self.state:
+            if self.state.get_flag(FLAG_CHECK_MODE).get_data().checked:
+                self.quit()
         if not self.state==MODE_PLAYING:
             self.switch(MODE_PLAYING)
         self.state.remove_flag(FLAG_GAMEOVER)
@@ -1393,14 +1445,18 @@ class RhythmStacker:
         rolling_data=RollingData(
             rolling_direction=0,
             rolling_to=0,
-            rolling_speed=CAM_MOVE_SPEED*10
+            rolling_speed=max(CAM_MOVE_SPEED*10, self.cam_pos/MAX_RETURNING_TIME)
         )
-        self.group=pg.sprite.Group()
-        self.last_brick=Brick(first_brick=True,init_y=SIZE[1])
-        self.current_brick=Brick(self.last_brick)
+        terminate_input_data=TerminateInputData(
+            stop_time=pg.time.get_ticks()+(self.cam_pos/max(CAM_MOVE_SPEED*10, self.cam_pos/MAX_RETURNING_TIME))*1000
+        )
+        self.group=Bricks()
+        self.last_brick=Brick(cam_pos=self.cam_pos,first_brick=True,init_y=SIZE[1])
+        self.current_brick=Brick(cam_pos=self.cam_pos,last_brick=self.last_brick)
         self.group.add(self.last_brick)
         self.group.add(self.current_brick)
         self.state.add_flag(Flag(FLAG_ROLLING,rolling_data))
+        self.state.add_flag(Flag(FLAG_TERMINATE_INPUT,terminate_input_data))
     
     def check_input_terminate(self):
         if FLAG_TERMINATE_INPUT in self.state:
@@ -1416,7 +1472,7 @@ class RhythmStacker:
         if not KEEP_CUTDOWN_HINT:
             self.last_brick.hide_hint()
         if self.state==MODE_PLAYING:
-            #检查双压
+            #检查双押
             now_pos=(get_times(),get_beat())
             if now_pos==self.state.get_mode_data().last_hit_pos:
                 extra_hit=True
@@ -1448,7 +1504,7 @@ class RhythmStacker:
             else:
                 damage=abs(offset)
             self.state.get_mode_data().forgiveness=abs(offset)-damage
-            #设置双压数据
+            #设置双押数据
             if extra_hit:
                 self.state.get_mode_data().extra_hits+=1
             #连击
@@ -1465,13 +1521,13 @@ class RhythmStacker:
             #判断游戏结束并放置下一块砖
             if self.state.get_mode_data().health>0:
                 self.last_brick=self.current_brick
-                self.current_brick=Brick(self.last_brick)
+                self.current_brick=Brick(cam_pos=self.cam_pos,last_brick=self.last_brick)
                 self.group.add(self.current_brick)
                 self.state.get_mode_data().count+=1
                 rolling_data=RollingData(
                     rolling_to=(self.state.get_mode_data().count-BRICKS_SHOW+1)*BRICK_HEIGHT,
                     rolling_direction=1,
-                    rolling_speed=CAM_MOVE_SPEED
+                    rolling_speed=(((self.state.get_mode_data().count-BRICKS_SHOW+1)*BRICK_HEIGHT - self.cam_pos) / max(SPB, 0.01)) if STACKING_ROLLING_SPEED_ADJUSTING is True else CAM_MOVE_SPEED
                 )
                 self.state.add_flag(Flag(FLAG_ROLLING,rolling_data))
                 tmp=False
@@ -1501,9 +1557,10 @@ class RhythmStacker:
                 self.gameover()
             else:
                 self.last_brick=self.current_brick
-                self.current_brick=Brick(self.last_brick)
+                self.current_brick=Brick(cam_pos=self.cam_pos,last_brick=self.last_brick)
                 self.group.add(self.current_brick)
-        self.back.get(2*SIZE[1]+(self.state.get_mode_data().count-BRICKS_SHOW+5)*BRICK_HEIGHT)
+        self.group.cam_move(self.cam_pos)
+        self.back.get(self.cam_pos)
     
     def save_score(self):
         if not (self.state==MODE_PLAYING or self.state==MODE_SCORE_DISPLAYING):
@@ -1511,7 +1568,7 @@ class RhythmStacker:
         elif self.state==MODE_PLAYING:
             if self.state.get_mode_data().count==0:
                 return self.switch(MODE_SCORE_DISPLAYING)
-        self.screen.fill(COLOR_BLAG)
+        self.screen.fill(COLOR_BLACK)
         text=font(30).render(self.lang(42),True,COLOR_WHITE)
         self.screen.blit(text,(int((SIZE[0]-text.get_width())//2),int(SIZE[1]-text.get_height())//2))
         pg.display.flip()
@@ -1520,7 +1577,7 @@ class RhythmStacker:
     def import_score(self):
         if not self.state==MODE_SCORE_DISPLAYING:
             return
-        self.screen.fill(COLOR_BLAG)
+        self.screen.fill(COLOR_BLACK)
         text=font(30).render(self.lang(43),True,COLOR_WHITE)
         self.screen.blit(text,(int((SIZE[0]-text.get_width())//2),int(SIZE[1]-text.get_height())//2))
         pg.display.flip()
@@ -1561,9 +1618,15 @@ class RhythmStacker:
                             rolling_direction=0
                         )
                     ))
-                    self.group=pg.sprite.Group()
-                    self.last_brick=Brick(first_brick=True,infinity_mode=True,init_y=SIZE[1])
-                    self.current_brick=Brick(self.last_brick)
+                    self.state.add_flag(Flag(
+                        FLAG_TERMINATE_INPUT,
+                        TerminateInputData(
+                            stop_time=pg.time.get_ticks()+(self.cam_pos/10/CAM_MOVE_SPEED)*1000
+                        )
+                    ))
+                    self.group=Bricks()
+                    self.last_brick=Brick(cam_pos=self.cam_pos,first_brick=True,infinity_mode=True,init_y=SIZE[1])
+                    self.current_brick=Brick(cam_pos=self.cam_pos,last_brick=self.last_brick)
                     self.group.add(self.last_brick)
                     self.group.add(self.current_brick)
                     self.state.remove_flag(FLAG_GAMEOVER)
@@ -1583,6 +1646,12 @@ class RhythmStacker:
                         rolling_direction=0
                     )
                 ))
+                self.state.add_flag(Flag(
+                    FLAG_TERMINATE_INPUT,
+                    TerminateInputData(
+                        stop_time=pg.time.get_ticks()+(SIZE[1]/10/CAM_MOVE_SPEED)*1000
+                    )
+                ))
             
             case mode if mode==(MODE_CALIBRATION,MODE_PLAYING):
                 if FLAG_CALIBRATION_PREPARE in self.state or self.state.get_mode_data().count==0 or FLAG_GAMEOVER in self.state:
@@ -1598,9 +1667,15 @@ class RhythmStacker:
                             rolling_direction=0
                         )
                     ))
-                    self.group=pg.sprite.Group()
-                    self.last_brick=Brick(first_brick=True,init_y=SIZE[1])
-                    self.current_brick=Brick(self.last_brick)
+                    self.state.add_flag(Flag(
+                        FLAG_TERMINATE_INPUT,
+                        TerminateInputData(
+                            stop_time=pg.time.get_ticks()+(self.cam_pos/10/CAM_MOVE_SPEED)*1000
+                        )
+                    ))
+                    self.group=Bricks()
+                    self.last_brick=Brick(cam_pos=self.cam_pos,first_brick=True,init_y=SIZE[1])
+                    self.current_brick=Brick(cam_pos=self.cam_pos,last_brick=self.last_brick)
                     self.group.add(self.last_brick)
                     self.group.add(self.current_brick)
                     self.state.remove_flag(FLAG_GAMEOVER)
@@ -1614,6 +1689,12 @@ class RhythmStacker:
                         rolling_to=0,
                         rolling_speed=10*CAM_MOVE_SPEED,
                         rolling_direction=1
+                    )
+                ))
+                self.state.add_flag(Flag(
+                    FLAG_TERMINATE_INPUT,
+                    TerminateInputData(
+                        stop_time=pg.time.get_ticks()+(SIZE[1]/10/CAM_MOVE_SPEED)*1000
                     )
                 ))
                 allow=True
@@ -1687,14 +1768,14 @@ class RhythmStacker:
         if FLAG_CHECK_MODE in self.state:
             if self.state.get_flag_data(FLAG_CHECK_MODE).checked:
                 tmp=1
-            if self.state==MODE_PLAYING:
+            elif self.state==MODE_PLAYING:
                 tmp=0 if self.state.get_mode_data().count!=0 else -1
             else:
                 tmp=-1
             if tmp==-1:
-                if self.status_surface.check.update("🔒"+self.lang(10,score=self.state.get_flag_data(FLAG_CHECK_MODE).target)):
+                if self.status_surface.check.update("🔒"+self.lang(10,target=self.state.get_flag_data(FLAG_CHECK_MODE).target)):
                     lock_icon=font(36,emj=True).render("🔒",False,COLOR_RED)
-                    text=font(36).render(self.lang(10,score=self.state.get_flag_data(FLAG_CHECK_MODE).target),True,COLOR_CYAN_GREEN)
+                    text=font(36).render(self.lang(10,target=self.state.get_flag_data(FLAG_CHECK_MODE).target),True,COLOR_CYAN_GREEN)
                     check_surface=pg.Surface((lock_icon.get_width()+text.get_width(),lock_icon.get_height()),flags=pg.SRCALPHA)
                     check_surface.blit(lock_icon,(0,0))
                     check_surface.blit(text,(lock_icon.get_width(),0))
@@ -1712,7 +1793,7 @@ class RhythmStacker:
                     left=self.state.get_flag_data(FLAG_CHECK_MODE).target-self.state.get_mode_data().count
                     if self.status_surface.check.update("🔒"+self.lang(49,left=left)):
                         lock_icon=font(36,emj=True).render("🔒",False,COLOR_RED)
-                        text=font(36).render(self.lang(49,left),True,COLOR_RED)
+                        text=font(36).render(self.lang(49,left=left),True,COLOR_RED)
                         check_surface=pg.Surface((lock_icon.get_width()+text.get_width(),lock_icon.get_height()),flags=pg.SRCALPHA)
                         check_surface.blit(lock_icon,(0,0))
                         check_surface.blit(text,(lock_icon.get_width(),0))
@@ -1841,7 +1922,7 @@ class RhythmStacker:
                     ),self.status_surface.health.id
                 )
         else:
-            if self.status_surface.health.update(text):
+            if self.status_surface.health.update(None):
                 self.status2.update(
                     None,self.status_surface.health.id
                 )
@@ -1863,6 +1944,39 @@ class RhythmStacker:
                 self.status2.update(
                     None,self.status_surface.mistake_hint.id
                 )
+
+        #显示屏蔽输入时长
+        if FLAG_TERMINATE_INPUT in self.state:
+            if self.state.get_flag_data(FLAG_TERMINATE_INPUT).stop_time<pg.time.get_ticks():
+                self.state.remove_flag(FLAG_TERMINATE_INPUT)
+        if FLAG_TERMINATE_INPUT in self.state:
+            wrong_icon=font(24,emj=True).render("❌",False,COLOR_GRAY)
+            text=font(24).render(
+                    self.lang(
+                        52,
+                        seconds=round(
+                                (self.state.get_flag_data(FLAG_TERMINATE_INPUT).stop_time-pg.time.get_ticks())/1000,
+                                TERMINATION_ROUND
+                            )
+                    ),True,COLOR_GRAY
+                )
+            surface=pg.Surface(
+                (
+                    text.get_rect().width+wrong_icon.get_rect().width,
+                    max(text.get_rect().height,wrong_icon.get_rect().height)
+                )
+            )
+            surface.blit(wrong_icon,(0,0))
+            surface.blit(text,(wrong_icon.get_rect().width,0))
+            self.status2.update(
+                surface,
+                self.status_surface.termination.id
+            )
+        else:
+            self.status2.update(
+                None,
+                self.status_surface.termination.id
+            )
         
         #显示歌词
         show_lyric=False
@@ -1956,7 +2070,9 @@ class RhythmStacker:
         self.play_sfx()
     
     def on_esc(self):
-        if FLAG_ESCAPING in self.state:
+        if FLAG_GAMEOVER in self.state:
+            return
+        elif FLAG_ESCAPING in self.state:
             self.remove_hitless_flag()
             self.gameover()
         elif FLAG_QUITTING in self.state:
@@ -2041,7 +2157,7 @@ class RhythmStacker:
             )
         )
         color=(
-            COLOR_BLAG
+            COLOR_BLACK
             if self.state==MODE_SCORE_DISPLAYING
             else COLOR_GOLD
             if FLAG_CALIBRATION_PREPARE in self.state or FLAG_ESCAPING in self.state or FLAG_QUITTING in self.state
@@ -2097,6 +2213,7 @@ class RhythmStacker:
                 self.state.remove_flag(FLAG_ROLLING)
                 to=data.rolling_to
         self.cam_pos=to
+        self.group.cam_move(self.cam_pos)
 
     def run(self):
         while self.running:
@@ -2127,12 +2244,12 @@ class RhythmStacker:
             self.update_status_bar()
             self.group.update()
 
-            self.screen.fill(COLOR_BLAG)
-            brick_surface=self.back.get()
+            self.screen.fill(COLOR_BLACK)
+            brick_surface=self.back.get(self.cam_pos)
             self.group.draw(brick_surface)
-            brick_surface.blit(pg.transform.flip(self.score_data.score_surface,flip_x=False,flip_y=True),(0,0))
+            brick_surface.blit(pg.transform.flip(self.score_data.score_surface,flip_x=False,flip_y=True),(0,-self.cam_pos-SIZE[1]))
             real_brick_surface=pg.transform.flip(brick_surface,flip_x=False,flip_y=True)
-            self.screen.blit(real_brick_surface,(0,-(brick_surface.get_height()-2*SIZE[1]-self.cam_pos)))
+            self.screen.blit(real_brick_surface,(0,0))
             self.screen.blit(self.status1.get(),(0,0))
             status2_surface=self.status2.get()
             self.screen.blit(status2_surface,(SIZE[0]-status2_surface.get_width(),0))
